@@ -1,0 +1,261 @@
+---
+title: "TikTok perfume search and commercial content exposure"
+author: "Xiaoyun Lin"
+date: "2026-12-22"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(dplyr)
+library(readr)
+library(ggplot2)
+```
+```{r}
+search_levels <- c("1", "0")
+
+d_perfume <- read_csv(
+  "../data/TikTok perfume data.csv",
+  col_types = cols(
+    account_id = col_character(),
+    search = col_factor(levels = search_levels),
+    perfume_n = col_integer(),
+    perfume_broad_commercial_n = col_integer(),
+    perfume_narrow_commercial_n = col_integer()
+  )
+)
+
+levels(d_perfume$search) <- c("Search", "No search")
+```
+
+## Sample characteristics
+
+```{r}
+d_perfume %>%
+  count(search)
+```
+
+## Calculating exposure percentages
+
+```{r}
+videos_per_account <- 80
+
+d_perfume <- d_perfume %>%
+  mutate(
+    perfume_pct = perfume_n * 100 / videos_per_account,
+    narrow_pct = perfume_narrow_commercial_n * 100 / videos_per_account,
+    broad_pct = perfume_broad_commercial_n * 100 / videos_per_account
+  )
+```
+
+## H1. Perfume-related content exposure
+
+### Descriptive statistics
+
+```{r}
+options(pillar.sigfig = 5)
+
+d_perfume %>%
+  group_by(search) %>%
+  summarise(
+    n = n(),
+    M = mean(perfume_pct) %>% round(digits = 2),
+    Mdn = median(perfume_pct),
+    SD = sd(perfume_pct) %>% round(digits = 2)
+  )
+```
+
+### Visualisation
+
+```{r}
+set.seed(59)
+
+d_perfume %>%
+  ggplot(aes(x = search,
+             y = perfume_pct,
+             colour = search)) +
+  geom_jitter(width = 0.15,
+              height = 0,
+              size = 3,
+              alpha = 0.8) +
+  stat_summary(fun = mean,
+               geom = "point",
+               shape = 18,
+               size = 5,
+               colour = "black") +
+  labs(
+    title = "Exposure to Perfume-related Videos",
+    x = "Experimental Condition",
+    y = "Perfume-related Videos (%)"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+### Welch's independent samples t-test
+
+```{r}
+options(scipen = 999)
+
+h1_test <- d_perfume %>%
+  t.test(
+    perfume_pct ~ search,
+    var.equal = FALSE,
+    data = .
+  )
+
+h1_test
+```
+
+## H2. Exposure to perfume-related commercial content (narrow definition)
+
+### Descriptive statistics
+
+```{r}
+d_perfume %>%
+  group_by(search) %>%
+  summarise(
+    n = n(),
+    zeros = sum(narrow_pct == 0),
+    M = mean(narrow_pct) %>% round(digits = 2),
+    Mdn = median(narrow_pct),
+    SD = sd(narrow_pct) %>% round(digits = 2)
+  )
+```
+
+### Visualisation
+
+```{r}
+d_perfume %>%
+  ggplot(aes(x = narrow_pct,
+             fill = search)) +
+  geom_histogram(
+    binwidth = 100 / videos_per_account,
+    center = 0,
+    colour = "white"
+  ) +
+  facet_wrap(~ search) +
+  scale_y_continuous(breaks = 0:15) +
+  labs(
+    title = "Exposure to Perfume-related Commercial Videos",
+    x = "Perfume-related Commercial Videos (%)",
+    y = "Number of Accounts"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+### Welch's independent samples t-test
+
+```{r}
+h2_test <- d_perfume %>%
+  t.test(
+    narrow_pct ~ search,
+    var.equal = FALSE,
+    data = .
+  )
+
+h2_test
+```
+
+### Supplementary Mann-Whitney-Wilcoxon U test
+
+```{r}
+h2_wilcox <- d_perfume %>%
+  wilcox.test(
+    narrow_pct ~ search,
+    data = .
+  )
+
+h2_wilcox
+```
+
+## Supplementary analysis: Broad commercial content
+
+### Descriptive statistics
+
+```{r}
+d_perfume %>%
+  group_by(search) %>%
+  summarise(
+    n = n(),
+    zeros = sum(broad_pct == 0),
+    M = mean(broad_pct) %>% round(digits = 2),
+    Mdn = median(broad_pct),
+    SD = sd(broad_pct) %>% round(digits = 2)
+  )
+```
+
+### Welch's independent samples t-test
+
+```{r}
+broad_test <- d_perfume %>%
+  t.test(
+    broad_pct ~ search,
+    var.equal = FALSE,
+    data = .
+  )
+
+broad_test
+```
+
+## Comparison of exposure across content types
+
+### Preparing data for visualisation
+
+```{r}
+d_plot <- bind_rows(
+  "Perfume-related" = select(d_perfume, search,
+                             pct = perfume_pct),
+  "Broad commercial" = select(d_perfume, search,
+                              pct = broad_pct),
+  "Narrow commercial" = select(d_perfume, search,
+                               pct = narrow_pct),
+  .id = "content"
+) %>%
+  group_by(content, search) %>%
+  summarise(
+    M = mean(pct) %>% round(digits = 2),
+    .groups = "drop"
+  )
+
+d_plot
+```
+
+### Grouped bar chart
+
+```{r}
+d_plot %>%
+  ggplot(aes(x = content,
+             y = M,
+             fill = search)) +
+  geom_col(position = position_dodge(width = 0.8),
+           width = 0.7) +
+  geom_text(
+    aes(label = sprintf("%.2f%%", M)),
+    position = position_dodge(width = 0.8),
+    vjust = -0.5,
+    size = 3.5
+  ) +
+  scale_x_discrete(
+    limits = c("Perfume-related",
+               "Broad commercial",
+               "Narrow commercial")
+  ) +
+  scale_y_continuous(
+    expand = expansion(mult = c(0, 0.15))
+  ) +
+  labs(
+    title = "Mean Exposure to Perfume-related Content",
+    x = NULL,
+    y = "Mean Exposure (%)",
+    fill = "Experimental Condition"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "top")
+```
+
+
+
+
